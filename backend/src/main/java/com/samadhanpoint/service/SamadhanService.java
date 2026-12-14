@@ -5,7 +5,10 @@ import com.samadhanpoint.evaluation.SlaPolicy;
 import com.samadhanpoint.report.PdfReportBuilder;
 import com.samadhanpoint.security.PasswordHasher;
 import com.samadhanpoint.triage.TriageEngine;
+import com.samadhanpoint.util.ServiceSupport;
 import com.fasterxml.jackson.databind.ObjectMapper;
+
+import static com.samadhanpoint.util.ServiceSupport.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -235,10 +238,6 @@ public class SamadhanService {
         return out;
     }
 
-    private void repairUnassignedComplaints() {
-        repairRoutingAndAssignments();
-    }
-
     private void seedWelcomeNotifications() {
         try {
             for (Map<String,Object> row : db.queryForList("SELECT id,role FROM sp_users WHERE blocked=false")) {
@@ -261,7 +260,7 @@ public class SamadhanService {
     private void seedUser(String id, String username, String email, String password, String name, String phone, String role, String department, String ward, String language) {
         try {
             db.update("INSERT INTO sp_users(id,username,email,password_value,full_name,phone,role,department,ward_jurisdiction,preferred_language,blocked) VALUES(?,?,?,?,?,?,?,?,?,?,false) ON CONFLICT (username) DO NOTHING",
-                id, username, email, hash(password), name, phone, role, department, ward, language);
+                id, username, email, PasswordHasher.hash(password), name, phone, role, department, ward, language);
         } catch (Exception ignored) { }
     }
 
@@ -824,41 +823,37 @@ public class SamadhanService {
         g.put("appealReason", row.get("appeal_reason")); g.put("createdAt", row.get("created_at")); g.put("updatedAt", row.get("updated_at")); g.put("resolvedAt", row.get("resolved_at"));
         g.put("mapQuery", String.join(", ", Arrays.asList(safe(row,"street_address"), safe(row,"locality"), safe(row,"landmark"), safe(row,"pincode"), "Mumbai")).replaceAll("^, |, , |, $", "").trim());
         g.put("isEmergency", row.get("is_emergency"));
-        Object rawData = row.get("data");
-        Map<String,Object> dataMap=null;
-        if (rawData instanceof Map<?,?> dm) dataMap=toStringMap(dm);
-        else if (rawData != null) { try { dataMap=mapper.readValue(String.valueOf(rawData), new TypeReference<Map<String,Object>>() {}); } catch(Exception ignored) {} }
-        if (dataMap != null) {
-            Object analysisObj = dataMap.get("analysis");
-            if (analysisObj instanceof Map<?,?> am) {
-                Map<String,Object> analysisMap=toStringMap(am);
-                g.put("aiProvider", analysisMap.get("aiProvider"));
-                g.put("aiModel", analysisMap.get("aiModel"));
-                g.put("aiPriority", analysisMap.get("aiPriority"));
-                g.put("aiPriorityConfidence", analysisMap.get("aiPriorityConfidence"));
-                g.put("aiHumanReviewRequired", analysisMap.get("aiHumanReviewRequired"));
-            }
+        Map<String,Object> parsed = parseJsonMap(row.get("data"));
+        Object analysisObj = parsed.get("analysis");
+        if (analysisObj instanceof Map<?,?> am) {
+            Map<String,Object> analysisMap = toStringMap(am);
+            g.put("aiProvider", analysisMap.get("aiProvider"));
+            g.put("aiModel", analysisMap.get("aiModel"));
+            g.put("aiPriority", analysisMap.get("aiPriority"));
+            g.put("aiPriorityConfidence", analysisMap.get("aiPriorityConfidence"));
+            g.put("aiHumanReviewRequired", analysisMap.get("aiHumanReviewRequired"));
         }
         g.put("latitude", row.get("latitude")); g.put("longitude", row.get("longitude")); g.put("locationAccuracy", row.get("location_accuracy"));
         g.put("sla", slaInfo(row));
-        try {
-            Object data = row.get("data");
-            Map<String,Object> parsed;
-            if (data instanceof String) parsed = mapper.readValue((String) data, new TypeReference<Map<String, Object>>() {});
-            else if (data instanceof Map<?,?> m) { parsed = new LinkedHashMap<>(); m.forEach((k,v)->parsed.put(String.valueOf(k),v)); }
-            else parsed = new LinkedHashMap<>();
-            g.put("data", parsed);
-            Object loc = parsed.get("location");
-            if (loc instanceof Map<?,?> lm) {
-                if (g.get("latitude") == null) g.put("latitude", lm.get("latitude"));
-                if (g.get("longitude") == null) g.put("longitude", lm.get("longitude"));
-                if (g.get("locationAccuracy") == null) g.put("locationAccuracy", lm.get("accuracyMeters"));
-            }
-            Object at = parsed.get("attachments");
-            List<?> attachmentList = at instanceof List<?> ? (List<?>) at : List.of();
-            g.put("attachments", attachmentList);
-        } catch (Exception ignored) { g.put("data", Map.of()); g.put("attachments", List.of()); }
+        g.put("data", parsed);
+        Object loc = parsed.get("location");
+        if (loc instanceof Map<?,?> lm) {
+            if (g.get("latitude") == null) g.put("latitude", lm.get("latitude"));
+            if (g.get("longitude") == null) g.put("longitude", lm.get("longitude"));
+            if (g.get("locationAccuracy") == null) g.put("locationAccuracy", lm.get("accuracyMeters"));
+        }
+        Object at = parsed.get("attachments");
+        g.put("attachments", at instanceof List<?> list ? list : List.of());
         return g;
+    }
+
+    private Map<String, Object> parseJsonMap(Object rawData) {
+        if (rawData instanceof Map<?, ?> m) return toStringMap(m);
+        if (rawData != null) {
+            try { return mapper.readValue(String.valueOf(rawData), new TypeReference<Map<String, Object>>() {}); }
+            catch (Exception ignored) { }
+        }
+        return new LinkedHashMap<>();
     }
 
     
@@ -924,7 +919,7 @@ public class SamadhanService {
         return analyticsService.analytics(user);
     }
 
-    private int count(String sql, Object... params) { Integer n = db.queryForObject(sql, params, Integer.class); return n == null ? 0 : n; }
+    private int count(String sql, Object... params) { return ServiceSupport.count(db, sql, params); }
 
     public List<Map<String, Object>> managedUsers() {
         ensureSeeds();
@@ -949,8 +944,6 @@ public class SamadhanService {
         if (!isAnyRole(actor, "ADMIN", "AUDITOR")) return List.of();
         return auditService.recentLogs();
     }
-
-    public String exportCsv(Map<String, Object> actor) { return exportCsv(actor, null); }
 
     public String exportCsv(Map<String, Object> actor, String requestedDepartment) {
         if (!isAnyRole(actor, "ADMIN", "AUDITOR", "DEPARTMENT_HEAD")) return "";
@@ -1168,45 +1161,10 @@ public class SamadhanService {
         auditService.record(actor == null ? null : safe(actor, "id"), entityId, action, details);
     }
 
-    private Map<String, Object> error(String message) {
-        return Map.of("success", false, "error", message == null ? "Request failed." : message);
-    }
-
-    private boolean isRole(Map<String, Object> user, String role) {
-        return user != null && role != null && role.equals(safe(user, "role"));
-    }
-
-    private boolean isAnyRole(Map<String, Object> user, String... roles) {
-        if (user == null || roles == null) return false;
-        String r = safe(user, "role");
-        for (String x : roles) if (x != null && x.equals(r)) return true;
-        return false;
-    }
-
-    private boolean notBlank(String value) {
-        return value != null && !value.isBlank();
-    }
-
     private String firstNonBlank(String... values) {
         if (values != null) for (String v : values) if (v != null && !v.isBlank()) return v;
         return "";
     }
 
-    private String safe(Map<?, ?> map, String key) { return safe(map, key, ""); }
-    private String safe(Map<?, ?> map, String key, String fallback) { if (map == null) return fallback; Object v = map.get(key); return v == null ? fallback : String.valueOf(v); }
-    private String safe(String value) { return value == null ? "" : value; }
-    private String safe(String value, String fallback) { return value == null || value.isBlank() ? fallback : value; }
-    private String nullable(Map<String, Object> map, String key) { Object v = map == null ? null : map.get(key); return v == null || String.valueOf(v).isBlank() ? null : String.valueOf(v); }
-    private int integer(Map<String, Object> map, String key, int fallback) { try { return Integer.parseInt(safe(map, key, String.valueOf(fallback))); } catch (Exception e) { return fallback; } }
-    private double number(Map<String, Object> map, String key, double fallback) { Object v = map == null ? null : map.get(key); if (v instanceof Number n) return n.doubleValue(); try { return Double.parseDouble(String.valueOf(v)); } catch (Exception e) { return fallback; } }
-    @SuppressWarnings("unchecked") private Map<String, Object> castMap(Object o) { return (Map<String, Object>) o; }
-
-    private Map<String,Object> toStringMap(Map<?,?> source){ Map<String,Object> out=new LinkedHashMap<>(); if(source!=null) source.forEach((k,v)->out.put(String.valueOf(k),v)); return out; }
-    private Double numberObject(Object value){ if(value instanceof Number n) return n.doubleValue(); try{return value==null?null:Double.parseDouble(String.valueOf(value));}catch(Exception e){return null;} }
-
-    private String jsonSafe(Object value) { try { return mapper.writeValueAsString(value == null ? Map.of() : value); } catch (Exception e) { return "{}"; } }
-
-    private String hash(String value) {
-        return PasswordHasher.hash(value);
-    }
+    private String jsonSafe(Object value) { return ServiceSupport.jsonSafe(mapper, value); }
 }

@@ -7,6 +7,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 
+import static com.samadhanpoint.util.ServiceSupport.*;
+
 /**
  * Manages user CRUD, role/ward scoping, admin password resets, and department master records.
  */
@@ -212,14 +214,6 @@ public class UserAdminService {
     }
 
     private int count(String sql, Object... params) {
-        Integer n = db.queryForObject(sql, params, Integer.class);
-        return n == null ? 0 : n;
+        return com.samadhanpoint.util.ServiceSupport.count(db, sql, params);
     }
-
-    private Map<String, Object> error(String msg) { return Map.of("success", false, "error", msg); }
-    private boolean isRole(Map<String, Object> user, String role) { return user != null && role != null && role.equals(safe(user, "role")); }
-    private String safe(Map<?, ?> map, String key) { return safe(map, key, ""); }
-    private String safe(Map<?, ?> map, String key, String fallback) { if (map == null) return fallback; Object v = map.get(key); return v == null ? fallback : String.valueOf(v); }
-    private String nullable(Map<String, Object> map, String key) { Object v = map == null ? null : map.get(key); return v == null || String.valueOf(v).isBlank() ? null : String.valueOf(v); }
-    private int integer(Map<String, Object> map, String key, int fallback) { try { return Integer.parseInt(safe(map, key, String.valueOf(fallback))); } catch (Exception e) { return fallback; } }
 }

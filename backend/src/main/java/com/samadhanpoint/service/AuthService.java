@@ -14,6 +14,8 @@ import java.util.*;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
+import static com.samadhanpoint.util.ServiceSupport.*;
+
 /**
  * Handles citizen registration, login with transparent PBKDF2 hash upgrade,
  * persistent sessions, profile updates, and OTP password reset with brute-force lockout.
@@ -187,12 +189,4 @@ public class AuthService {
         String masked = local.length() <= 2 ? local.charAt(0) + "***" : local.substring(0, 1) + "***" + local.substring(local.length() - 1);
         return masked + "@" + p[1];
     }
-
-    private Map<String, Object> error(String message) { return Map.of("success", false, "error", message); }
-    private String safe(Map<?, ?> map, String key) { return safe(map, key, ""); }
-    private String safe(Map<?, ?> map, String key, String fallback) { if (map == null) return fallback; Object v = map.get(key); return v == null ? fallback : String.valueOf(v); }
-    private String safe(String value) { return value == null ? "" : value; }
-    private String nullable(Map<String, Object> map, String key) { Object v = map == null ? null : map.get(key); return v == null || String.valueOf(v).isBlank() ? null : String.valueOf(v); }
-    private Map<String, Object> toStringMap(Map<?, ?> source) { Map<String, Object> out = new LinkedHashMap<>(); if (source != null) source.forEach((k, v) -> out.put(String.valueOf(k), v)); return out; }
-    private Double numberObject(Object value) { if (value instanceof Number n) return n.doubleValue(); try { return value == null ? null : Double.parseDouble(String.valueOf(value)); } catch (Exception e) { return null; } }
 }

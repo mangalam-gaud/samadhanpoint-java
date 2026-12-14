@@ -6,6 +6,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 
+import static com.samadhanpoint.util.ServiceSupport.*;
+
 /**
  * Manages citizen grievance appeals and human-review reopen/reject decisions.
  */
@@ -134,19 +136,4 @@ public class AppealService {
         a.put("reviewerNote", safe(row, "reviewer_note")); a.put("createdAt", row.get("created_at")); a.put("updatedAt", row.get("updated_at"));
         return a;
     }
-
-    private Map<String, Object> error(String msg) { return Map.of("success", false, "error", msg); }
-    private boolean isRole(Map<String, Object> user, String role) { return user != null && role != null && role.equals(safe(user, "role")); }
-    private boolean isAnyRole(Map<String, Object> user, String... roles) {
-        if (user == null || roles == null) return false;
-        String r = safe(user, "role");
-        for (String x : roles) if (x != null && x.equals(r)) return true;
-        return false;
-    }
-    private boolean sameScope(String a, String b) { return normalizeScope(a).equalsIgnoreCase(normalizeScope(b)); }
-    private String normalizeScope(String value) { return safe(value).trim().replaceAll("\\s*/\\s*", " / ").replaceAll("\\s+", " "); }
-    private String safe(Map<?, ?> map, String key) { return safe(map, key, ""); }
-    private String safe(Map<?, ?> map, String key, String fallback) { if (map == null) return fallback; Object v = map.get(key); return v == null ? fallback : String.valueOf(v); }
-    private String safe(String value) { return value == null ? "" : value; }
-    private String nullable(Map<String, Object> map, String key) { Object v = map == null ? null : map.get(key); return v == null || String.valueOf(v).isBlank() ? null : String.valueOf(v); }
 }

@@ -2,10 +2,13 @@ package com.samadhanpoint.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.samadhanpoint.util.ServiceSupport;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
+
+import static com.samadhanpoint.util.ServiceSupport.*;
 
 /**
  * Provides role-scoped operational analytics, 24-ward overview aggregations,
@@ -172,7 +175,7 @@ public class AnalyticsService {
         summary.put("critical", critical); summary.put("high", high); summary.put("medium", medium); summary.put("low", low);
         summary.put("resolutionRate", total == 0 ? 0 : Math.round(resolved * 10000.0 / total) / 100.0);
         summary.put("breachRate", total == 0 ? 0 : Math.round(breached * 10000.0 / total) / 100.0);
-        Double routingConfidence = db.queryForObject("SELECT AVG(category_confidence) FROM sp_grievances" + where, p, Double.class);
+        Double routingConfidence = db.queryForObject("SELECT AVG(category_confidence) FROM sp_grievances" + where, Double.class, p);
         summary.put("routingConfidence", routingConfidence == null ? "—" : Math.round(routingConfidence * 10000.0) / 100.0 + "%");
         summary.put("resolvedLast12h", count("SELECT COUNT(*) FROM sp_grievances" + where + " AND resolved_at >= CURRENT_TIMESTAMP - INTERVAL '12 hours'", p));
         summary.put("newLast12h", count("SELECT COUNT(*) FROM sp_grievances" + where + " AND created_at >= CURRENT_TIMESTAMP - INTERVAL '12 hours'", p));
@@ -207,24 +210,9 @@ public class AnalyticsService {
     }
 
     private int count(String sql, Object... params) {
-        Integer n = db.queryForObject(sql, params, Integer.class);
-        return n == null ? 0 : n;
+        return ServiceSupport.count(db, sql, params);
     }
 
-    private boolean isRole(Map<String, Object> user, String role) {
-        return user != null && role != null && role.equals(safe(user, "role"));
-    }
-
-    private boolean isAnyRole(Map<String, Object> user, String... roles) {
-        if (user == null || roles == null) return false;
-        String r = safe(user, "role");
-        for (String x : roles) if (x != null && x.equals(r)) return true;
-        return false;
-    }
-
-    private String safe(Map<?, ?> map, String key) { return safe(map, key, ""); }
-    private String safe(Map<?, ?> map, String key, String fallback) { if (map == null) return fallback; Object v = map.get(key); return v == null ? fallback : String.valueOf(v); }
-    private int integer(Map<String, Object> map, String key, int fallback) { try { return Integer.parseInt(safe(map, key, String.valueOf(fallback))); } catch (Exception e) { return fallback; } }
     private List<Integer> intList(Object value) {
         List<Integer> out = new ArrayList<>();
         if (value instanceof List<?> list) for (Object v : list) try { out.add(Integer.parseInt(String.valueOf(v))); } catch (Exception ignored) {}
@@ -235,5 +223,5 @@ public class AnalyticsService {
         if (value == null) return List.of();
         try { return intList(mapper.readValue(String.valueOf(value), new TypeReference<List<Object>>() {})); } catch (Exception e) { return List.of(); }
     }
-    private String jsonSafe(Object value) { try { return mapper.writeValueAsString(value == null ? Map.of() : value); } catch (Exception e) { return "{}"; } }
+    private String jsonSafe(Object value) { return ServiceSupport.jsonSafe(mapper, value); }
 }

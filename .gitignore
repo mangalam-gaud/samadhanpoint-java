@@ -1,0 +1,35 @@
+# Environment & secrets
+.env
+*.env
+!*.env.example
+
+# Maven / Java build outputs
+**/target/
+*.jar
+*.war
+*.ear
+*.class
+hs_err_pid*
+replay_pid*
+
+# Logs & temporary files
+*.log
+logs/
+tmp/
+
+# IDE & OS metadata
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+.DS_Store
+Thumbs.db
+
+# Python evaluation cache
+__pycache__/
+*.pyc
+.venv/

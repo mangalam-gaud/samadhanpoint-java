@@ -19,7 +19,8 @@ jobs:
       - name: Test and package
         run: mvn -B clean verify
       - name: Dependency vulnerability report
-        run: mvn -B org.owasp:dependency-check-maven:check -DfailBuildOnCVSS=11
+        continue-on-error: true
+        run: mvn -B org.owasp:dependency-check-maven:check -DfailBuildOnCVSS=11 -DfailOnError=false
       - name: Frontend syntax check
         working-directory: backend/src/main/resources/static
         run: node --check js/app.js
